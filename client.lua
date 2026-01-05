@@ -125,6 +125,63 @@ RegisterNetEvent('visn_are:resetHealthBuffer', function()
     setStatesAlive()
 end)
 
+-- Extra revive hooks (different ambulance/medical scripts) – all of them just call our UNLOCK.
+local function unlockNow(reason)
+    dbg('unlockNow ->', reason or 'unknown')
+    -- 2-pass unlock to beat delayed statebags
+    setStatesAlive()
+    Wait(200)
+    setStatesAlive()
+end
+
+local reviveEvents = {
+    'esx_ambulancejob:revive',
+    'esx_ambulancejob:revivePlayer',
+    'esx_ambulancejob:revivePed',
+    'wasabi_ambulance:revive',
+    'wasabi_ambulance:revivePlayer',
+    'hospital:client:Revive',
+    'qbx_medical:client:revive',
+    'qbx_medical:client:revivePlayer',
+    'qb-ambulancejob:client:Revive',
+    'qb-ambulancejob:client:revive',
+}
+
+for _, ev in ipairs(reviveEvents) do
+    RegisterNetEvent(ev, function()
+        unlockNow('event '..ev)
+    end)
+end
+
+-- Safety watchdog:
+-- If the player is clearly alive (not unconscious, not dead) but the statebags/events got stuck,
+-- force the unlock again so phones/menus don't stay blocked.
+CreateThread(function()
+    Wait(2500)
+    while true do
+        Wait(2000)
+
+        local u = getUnconscious()
+        local ped = PlayerPedId()
+
+        -- only act when visn_are is available
+        if u ~= nil and LocalPlayer and LocalPlayer.state then
+            local isReallyDead = IsEntityDead(ped) or GetEntityHealth(ped) <= 0
+            local stuckDead = (LocalPlayer.state.isDead == true) or (LocalPlayer.state.dead == true) or (LocalPlayer.state.invBusy == true)
+
+            if (not u) and (not isReallyDead) and stuckDead then
+                dbg('watchdog: alive but still flagged dead/busy -> UNLOCK')
+                setStatesAlive()
+                Wait(200)
+                setStatesAlive()
+            elseif (u or isReallyDead) and (not stuckDead) then
+                dbg('watchdog: dead/unconscious but not flagged -> LOCK')
+                setStatesDead()
+            end
+        end
+    end
+end)
+
 -- Debug commands
 RegisterCommand('oxstate', function()
     local u = getUnconscious()
